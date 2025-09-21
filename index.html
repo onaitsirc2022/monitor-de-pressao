@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Pressão Atmosférica</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* Estilização base com a fonte Inter */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Efeito de gradiente animado para o fundo */
+        .gradient-background {
+            background: linear-gradient(-45deg, #1f2937, #374151, #111827, #4b5563);
+            background-size: 400% 400%;
+            animation: gradient 15s ease infinite;
+        }
+
+        @keyframes gradient {
+            0% {
+                background-position: 0% 50%;
+            }
+            50% {
+                background-position: 100% 50%;
+            }
+            100% {
+                background-position: 0% 50%;
+            }
+        }
+
+        /* Estilos para o medidor */
+        .gauge-container {
+            position: relative;
+            width: 250px;
+            height: 125px;
+            overflow: hidden;
+        }
+
+        .gauge-background {
+            width: 100%;
+            height: 200%;
+            background: #1f2937;
+            border: 20px solid #4b5563;
+            border-radius: 50%;
+            position: absolute;
+            top: 0;
+            box-sizing: border-box;
+            border-bottom-color: transparent;
+            border-left-color: transparent;
+            transform: rotate(-135deg);
+        }
+
+        .gauge-needle {
+            width: 2px;
+            height: 100px;
+            background-color: #f87171; /* Vermelho para destaque */
+            position: absolute;
+            bottom: 5px;
+            left: 50%;
+            transform-origin: bottom;
+            transition: transform 1.5s cubic-bezier(0.19, 1, 0.22, 1);
+            box-shadow: 0 0 10px rgba(248, 113, 113, 0.7);
+        }
+
+        .gauge-center-dot {
+            width: 15px;
+            height: 15px;
+            background: #e5e7eb;
+            border-radius: 50%;
+            position: absolute;
+            bottom: -2px;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 2px solid #1f2937;
+        }
+
+        /* Estilos para o indicador de status */
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+    </style>
+</head>
+<body class="gradient-background text-gray-200 flex items-center justify-center min-h-screen p-4">
+
+    <!-- Card Principal -->
+    <div id="main-content" class="w-full max-w-md bg-gray-800 bg-opacity-70 backdrop-blur-sm rounded-2xl shadow-2xl p-6 md:p-8 text-center border border-gray-700">
+        
+        <!-- Cabeçalho -->
+        <header class="mb-6">
+            <h1 class="text-2xl md:text-3xl font-bold text-white tracking-wider">Pressão Atmosférica</h1>
+            <p class="text-gray-400 text-sm" id="location-text">Simulação de Dados</p>
+        </header>
+
+        <!-- Medidor -->
+        <div class="flex justify-center mb-4">
+            <div class="gauge-container">
+                <div class="gauge-background"></div>
+                <div class="gauge-needle" id="gauge-needle"></div>
+                <div class="gauge-center-dot"></div>
+            </div>
+        </div>
+
+        <!-- Display da Pressão -->
+        <div class="mb-6">
+            <p class="text-6xl md:text-7xl font-black text-white tracking-tighter" id="current-pressure">--.--</p>
+            <p class="text-lg text-gray-300">hPa</p>
+        </div>
+
+        <!-- Status da Tendência -->
+        <div class="flex items-center justify-center text-lg mb-8" id="pressure-status-container">
+            <span class="status-dot bg-gray-500" id="status-dot"></span>
+            <span id="pressure-status" class="font-medium text-gray-300">Carregando...</span>
+        </div>
+        
+        <!-- Histórico -->
+        <div>
+            <h2 class="text-xl font-semibold mb-3 text-white border-b-2 border-gray-700 pb-2">Histórico Recente</h2>
+            <ul id="history-list" class="space-y-2 text-gray-400">
+                 <li class="opacity-50">Aguardando dados...</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // --- Elementos do DOM ---
+        const locationTextEl = document.getElementById('location-text');
+        const currentPressureEl = document.getElementById('current-pressure');
+        const pressureStatusEl = document.getElementById('pressure-status');
+        const statusDotEl = document.getElementById('status-dot');
+        const gaugeNeedleEl = document.getElementById('gauge-needle');
+        const historyListEl = document.getElementById('history-list');
+
+        // --- Configurações da Simulação ---
+        const SIMULATION_INTERVAL = 3000; // Atualiza a cada 3 segundos
+
+        // --- Variáveis de Estado ---
+        let currentPressure = 0;
+        let previousPressure = 0;
+        let history = [];
+
+        // --- Funções ---
+
+        /**
+         * Converte um valor de pressão para um ângulo de rotação para o medidor.
+         */
+        function pressureToAngle(pressure) {
+            const MIN_PRESSURE = 980;
+            const MAX_PRESSURE = 1050;
+            const clampedPressure = Math.max(MIN_PRESSURE, Math.min(pressure, MAX_PRESSURE));
+            const range = MAX_PRESSURE - MIN_PRESSURE;
+            const percentage = (clampedPressure - MIN_PRESSURE) / range;
+            return (percentage * 180) - 90;
+        }
+
+        /**
+         * Atualiza a interface do usuário com os novos dados de pressão.
+         */
+        function updateUI() {
+            currentPressureEl.textContent = currentPressure.toFixed(2);
+            
+            let statusText = 'Estável';
+            let statusColor = 'bg-yellow-500';
+
+            if (previousPressure && currentPressure > previousPressure + 0.1) {
+                statusText = 'Subindo';
+                statusColor = 'bg-blue-500';
+            } else if (previousPressure && currentPressure < previousPressure - 0.1) {
+                statusText = 'Descendo';
+                statusColor = 'bg-green-500';
+            }
+            
+            pressureStatusEl.textContent = statusText;
+            statusDotEl.className = `status-dot ${statusColor}`;
+
+            const angle = pressureToAngle(currentPressure);
+            gaugeNeedleEl.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+
+            const now = new Date();
+            const timeString = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            history.unshift({ value: currentPressure.toFixed(2), time: timeString });
+
+            if (history.length > 5) {
+                history.pop();
+            }
+
+            historyListEl.innerHTML = history.map(item => `
+                <li class="flex justify-between items-center bg-gray-700/50 p-2 rounded-lg text-sm">
+                    <span>${item.time}</span>
+                    <span class="font-semibold">${item.value} hPa</span>
+                </li>
+            `).join('');
+        }
+        
+        /**
+         * Inicia a simulação de dados de pressão.
+         */
+        function startSimulation() {
+            currentPressure = 1013.25;
+            previousPressure = currentPressure;
+            updateUI();
+            
+            function simulatePressureChange() {
+                previousPressure = currentPressure;
+                const change = (Math.random() - 0.5) * 0.5; // Gera uma pequena variação
+                currentPressure += change;
+                // Reseta a pressão se ela sair de um intervalo realista
+                if (currentPressure < 985 || currentPressure > 1045) {
+                    currentPressure = 1013.25;
+                }
+                updateUI();
+            }
+            setInterval(simulatePressureChange, SIMULATION_INTERVAL);
+        }
+
+        // --- Inicialização ---
+        startSimulation();
+    </script>
+</body>
+</html>
+
